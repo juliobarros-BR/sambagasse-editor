@@ -15,6 +15,11 @@ with no login and no installation.
   the line, section, tap the changes, duplicate, move, delete); tap the lyric under a line to edit it.
 - **The whole song at once:** count in **2 or 4**, durations **÷2 / ×2**, **each line = 2 / 4 / 8 bars**. With bars
   selected, the change applies only to those lines.
+- **⚡ Conventions (breques)**: select the bars → ⚡ Convenção. Choose what the **harmony** and the **percussion** do:
+  keep playing, stop, or play only the rhythm ("Harmony stops, percussion does the convention", "Breque: everyone
+  stops", "Everyone together", "Percussion only", "Harmony only"). Rhythm in sixteenths: tap the squares (pa / PA!),
+  use a preset (PA PA PA PA, 3 ataques, só o 1, contratempo, teleco-teco…) or **👆 Tocar o ritmo** with the metronome.
+  ▶ plays it in a loop; the player plays the convention. In text: `<para conv "PAPAPA" X..x..x.>` on the bar.
 - **Chord keyboard**: 1–4 chords per bar, this song's chords as shortcuts, note, type, tension and bass, or type it in.
   ▶ plays the chord.
 - **Timeline** (≋): drag the edge of a chord to make it longer (whole beats; with Alt, half a beat).

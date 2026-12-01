@@ -88,14 +88,22 @@ const SOM = (() => {
   async function toca(opts) {
     await garante();
     para();
-    const { eventos, cursor, total } = MOD.tocar(opts.song);
+    const { eventos, cursor, compassos, total } = MOD.tocar(opts.song);
     const bpb = opts.song.compasso;
     const iniDe = flat => { const c = cursor.find(c => c.flat >= flat); return c ? c.ini : 0; };
     const fimAte = flat => { const c = [...cursor].reverse().find(c => c.flat <= flat); if (!c) return total; const p = cursor.find(x => x.ini > c.ini && x.flat !== c.flat); return p ? p.ini : total; };
     const t0 = opts.de != null ? iniDe(opts.de) : 0, t1 = opts.loop && opts.ate != null ? fimAte(opts.ate) : total;
-    estado = { ...opts, eventos, cursor, total, bpb, t0, t1, beat: t0 - (P.contagem ? bpb : 0), proxT: ctx.currentTime + 0.12, voice: null, fila: [], ev: null };
+    estado = { ...opts, eventos, cursor, compassos, total, bpb, t0, t1, beat: t0 - (P.contagem ? bpb : 0), proxT: ctx.currentTime + 0.12, voice: null, fila: [], ev: null };
     timer = setInterval(agenda, 25); agenda(); requestAnimationFrame(anima);
   }
+  // the whole bateria hitting together: open surdo, tamborim, a snare-like crack and the pandeiro slap
+  function ataque(t, forte) {
+    const v = forte ? 1 : 0.7;
+    tom(t, "sine", 78, 50, 0.2, 0.95 * v, 0.45);
+    tom(t, "triangle", 1250, 980, 0.04, 0.35 * v, 0.06); ruido(t, "bandpass", 3800, 2.5, 0.45 * v, 0.04);
+    ruido(t, "highpass", 1800, 0.8, 0.55 * v, 0.12); ruido(t, "highpass", 8000, 0.7, 0.2 * v, 0.08);
+  }
+  function compassoEm(b) { const C = estado.compassos; let lo = 0, hi = C.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (C[m].ini <= b + 1e-9) { r = m; lo = m + 1; } else hi = m - 1; } return r >= 0 ? C[r] : null; }
   function chordAt(b) { const E = estado.eventos; let lo = 0, hi = E.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (E[m].ini <= b + 1e-9) { r = m; lo = m + 1; } else hi = m - 1; } return r; }
   function agenda() {
     const E = estado; if (!E) return;
@@ -111,12 +119,21 @@ const SOM = (() => {
           E.fila.push({ t, fim: true }); clearInterval(timer); timer = null; return;
         }
         const k = chordAt(E.beat); const ev = E.eventos[k];
+        // a convention on this bar? h/p: "toca" as usual · "para" silent · "conv" only on the rhythm's hits
+        const bar = compassoEm(E.beat), cv = bar && bar.cv;
+        const ch = cv ? (cv.r || "")[Math.round((E.beat - bar.ini) / 0.25)] || "." : ".";
+        const harm = cv ? cv.h : "toca", perc = cv ? cv.p : "toca";
         if (ev) {
           const a = analisa(MOD.transpoe(ev.c, E.st || 0, E.bemol)) || analisa(ev.c);
           if (a) {
             if (k !== E.ev) { E.voice = voicing(a, E.voice); E.ev = k; }
-            if (P.ativo.cavaco) { const [v, desce, abafa] = LEVADA[sub]; cavaco(E.voice, t, v, desce, abafa || 0.35); }
-            if (P.ativo.baixo) {
+            if (harm === "conv" && ch !== ".") {                      // a stab: the whole chord, short, with the bass
+              const forte = ch === "X" ? 1.35 : 1;
+              if (P.ativo.cavaco) cavaco(E.voice, t, 1.1 * forte, true, 0.11);
+              if (P.ativo.baixo) baixo(notaBaixo(a.baixo), t, 1.1 * forte, 0.16);
+            }
+            if (harm === "toca" && P.ativo.cavaco) { const [v, desce, abafa] = LEVADA[sub]; cavaco(E.voice, t, v, desce, abafa || 0.35); }
+            if (harm === "toca" && P.ativo.baixo) {
               const s8 = ((passo % 8) + 8) % 8, prox = E.eventos[k + 1], noInicio = Math.abs(E.beat - ev.ini) < 1e-9;
               const vaiMudar = prox && E.beat + 0.25 >= prox.ini - 0.25 && E.beat < prox.ini;
               if (s8 === 0 || (noInicio && sub === 0)) baixo(notaBaixo(a.baixo), t, 1.0, 0.35);
@@ -128,7 +145,8 @@ const SOM = (() => {
             }
           }
         }
-        if (P.ativo.groove) for (const g in GROOVE) { const [pad, voz] = GROOVE[g]; const v = pad[((passo % 16) + 16) % 16]; if (v !== undefined) voz(t, v); }
+        if (P.ativo.groove && perc === "toca") for (const g in GROOVE) { const [pad, voz] = GROOVE[g]; const v = pad[((passo % 16) + 16) % 16]; if (v !== undefined) voz(t, v); }
+        if (P.ativo.groove && perc === "conv" && ch !== ".") ataque(t, ch === "X");
         if (P.ativo.clique && sub === 0) clique(t, Math.abs((E.beat / E.bpb) - Math.round(E.beat / E.bpb)) < 1e-9);
         // which bar is under the cursor now
         const c = E.cursor; let lo = 0, hi = c.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (c[m].ini <= E.beat + 1e-9) { r = m; lo = m + 1; } else hi = m - 1; }

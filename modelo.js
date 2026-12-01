@@ -4,6 +4,9 @@
 // row  = {secao?, letra, bars: [bar]}              one row = one lyric line (or one of Douglas's staves)
 // bar  = {a: [chords], ri?, rf?, v?, s?, f?, n?}    a: 1–4 chords splitting the bar equally; ["%"] = previous bar again.
 //        ri/rf start/end repeat · v ending (1, 2) · s segno · f fermata · n note
+//        cv convention (breque): {h, p, r, nome} — h harmony and p percussion: "toca" (plays as usual), "para" (stops),
+//        "conv" (plays only the rhythm r) · r the rhythm of this bar, one character per sixteenth (2/4: 8, 4/4: 16):
+//        "." rest, "x" hit, "X" accent. A convention over several bars = the same cv on consecutive bars.
 //
 // Every duration change (×2, ÷2, fit a row to N bars, count in 2 or 4, timeline drags, tap the changes) goes through
 // the same two steps: row → events (chord, length in beats) → bars again, so repeat signs and notes stay on the bar
@@ -71,12 +74,58 @@ const MOD = (() => {
       for (const m of MARCAS_INICIO) if (b[m] !== undefined) marcas.push([m, b[m], t0]);
       for (const m of MARCAS_FIM) if (b[m] !== undefined) marcas.push([m, b[m], t1 - EPS * 10]);
     });
+    // conventions: each one covers a time span and keeps its hits as times, so ×2 / ÷2 / fit stretch the rhythm too
+    const cvs = [];
+    row.bars.forEach((b, i) => {
+      if (!b.cv) return;
+      const ini = i * bpbVelho, hits = [];
+      [...(b.cv.r || "")].forEach((ch, k) => { if (ch !== ".") hits.push([(ini + k * 0.25) * fator, ch]); });
+      const ult = cvs[cvs.length - 1];
+      if (ult && Math.abs(ult.fim - ini * fator) < EPS && mesmaConv(ult.cv, b.cv)) { ult.fim = (i + 1) * bpbVelho * fator; ult.hits.push(...hits); }
+      else cvs.push({ cv: b.cv, ini: ini * fator, fim: (i + 1) * bpbVelho * fator, hits });
+    });
     const bars = compassosDeEventos(evsNovos, bpbNovo);
     for (const [m, v, t] of marcas) {
       const j = Math.min(bars.length - 1, Math.max(0, Math.floor(t / bpbNovo + EPS)));
       if (m === "n" && bars[j].n) bars[j].n += " · " + v; else bars[j][m] = v;
     }
+    const n = bpbNovo * 4;
+    for (const c of cvs) {
+      for (let j = Math.floor(c.ini / bpbNovo + EPS); j < bars.length && j * bpbNovo < c.fim - EPS; j++) {
+        const r = Array(n).fill(".");
+        for (const [t, ch] of c.hits) {
+          const k = Math.round((t - j * bpbNovo) / 0.25);
+          if (k >= 0 && k < n && t < (j + 1) * bpbNovo - EPS && (r[k] === "." || ch === "X")) r[k] = ch;
+        }
+        bars[j].cv = { ...c.cv, r: r.join("") };
+      }
+    }
     row.bars = bars;
+  }
+  const mesmaConv = (a, b) => a && b && a.h === b.h && a.p === b.p && (a.nome || "") === (b.nome || "");
+  const passos = bpb => bpb * 4;
+
+  // a convention on the selected bars: r spans the whole selection (passos per bar × bars) and is split per bar
+  function poeConvencao(song, sel, cv) {
+    const bpb = song.compasso, n = passos(bpb);
+    sel.forEach(({ r, i }, k) => {
+      const b = song.linhas[r].bars[i];
+      if (!cv) { delete b.cv; return; }
+      const parte = (cv.r || "").slice(k * n, (k + 1) * n).padEnd(n, ".");
+      b.cv = { h: cv.h, p: cv.p, r: parte, ...(cv.nome ? { nome: cv.nome } : {}) };
+    });
+    return sel;
+  }
+  // the song's conventions, consecutive bars with the same one grouped: [{de, ate (flat), cv, r (whole rhythm)}]
+  function convencoes(song) {
+    const out = [];
+    lista(song).forEach(({ b }, f) => {
+      if (!b.cv) return;
+      const u = out[out.length - 1];
+      if (u && u.ate === f - 1 && mesmaConv(u.cv, b.cv)) { u.ate = f; u.r += b.cv.r; }
+      else out.push({ de: f, ate: f, cv: b.cv, r: b.cv.r });
+    });
+    return out;
   }
 
   const quant = (x, res) => Math.max(res, Math.round(x / res) * res);
@@ -196,7 +245,7 @@ const MOD = (() => {
   function tocar(song) {
     const flat = lista(song), evs = [], bpb = song.compasso;
     let i = 0, inicio = 0, passada = 1, guard = 0;
-    const usados = new Set();
+    const usados = new Set(), compassos = [];        // compassos: every bar as played {flat, ini, cv} (for conventions)
     let t = 0;
     const pula = new Set();
     while (i < flat.length && guard++ < 20000) {
@@ -207,6 +256,7 @@ const MOD = (() => {
         if (j < flat.length && flat[j].b.rf) { usados.add(j); j++; }
         i = j; continue;
       }
+      compassos.push({ flat: i, ini: t, cv: b.cv || null });
       const k = b.a.length, d = bpb / k;
       b.a.forEach((c, si) => {
         if ((c === "%" || c === "") && evs.length) { evs[evs.length - 1].d += d; evs.push({ c: evs[evs.length - 1].c, d: 0, ini: t, r, bar: bi, flat: i, slot: si, toque: false, ref: true }); }
@@ -224,7 +274,7 @@ const MOD = (() => {
     }
     toques.forEach((e, k) => { const p = toques[k + 1]; e.d = (p ? p.ini : t) - e.ini; });
     void pula;
-    return { eventos: toques.filter(e => e.c && e.c !== "%"), cursor, total: t };
+    return { eventos: toques.filter(e => e.c && e.c !== "%"), cursor, compassos, total: t };
   }
 
   // ---------- compact text (the format of Douglas's transcriptions) ----------
@@ -238,6 +288,7 @@ const MOD = (() => {
     if (b.f) pre.push("^");
     let out = (pre.length ? pre.join(" ") + " " : "") + s;
     if (b.n) out += ` {${String(b.n).replace(/[{}]/g, "")}}`;
+    if (b.cv) out += ` <${b.cv.h} ${b.cv.p}${b.cv.nome ? ` "${String(b.cv.nome).replace(/["<>|]/g, "")}"` : ""} ${b.cv.r}>`;
     return out;
   }
   function texto(song) {
@@ -270,7 +321,15 @@ const MOD = (() => {
       const bars = [];
       if (resto.trim()) resto.split("|").forEach((seg, bi) => {
         const b = { a: [] };
-        let s = seg.replace(/\{([^}]*)\}/g, (_, x) => { b.n = (b.n ? b.n + " · " : "") + x.trim(); return " "; });
+        let s = seg.replace(/<([^>]*)>/g, (_, x) => {             // convention: <harmony percussion "name" rhythm>
+          const m = x.match(/^\s*(toca|para|conv)\s+(toca|para|conv)\s*(?:"([^"]*)")?\s*([.xX]*)\s*$/);
+          if (!m) { erros.push({ linha: n, msg: `compasso ${bi + 1}: convenção <${x}> (use <harmonia percussão "nome" ritmo>, ex. <para conv "PAPAPA" x.x.x.x.>)` }); return " "; }
+          const np = passos(song.compasso || 2);
+          if (m[4].length && m[4].length !== np) erros.push({ linha: n, msg: `compasso ${bi + 1}: o ritmo da convenção precisa de ${np} sinais (um por semicolcheia)` });
+          b.cv = { h: m[1], p: m[2], r: m[4].padEnd(np, ".").slice(0, np), ...(m[3] ? { nome: m[3] } : {}) };
+          return " ";
+        });
+        s = s.replace(/\{([^}]*)\}/g, (_, x) => { b.n = (b.n ? b.n + " · " : "") + x.trim(); return " "; });
         for (let tok of s.split(/\s+/).filter(Boolean)) {
           if (tok === "S") { b.s = true; continue; }
           if (tok === "^") { b.f = true; continue; }
@@ -339,7 +398,7 @@ const MOD = (() => {
 
   return { clone, ehPct, eventosDaLinha, compassosDeEventos, escala, mudaCompasso, encaixa, duracoes, lista, duplica, insere,
     apaga, divide, junta, repete, marca, poeAcordes, tocar, texto, deTexto, ehAcorde, transpoe, tomTransposto, usaBemol, pc,
-    acordesDaMusica, problemas, contaCompassos, ultimos };
+    acordesDaMusica, problemas, contaCompassos, ultimos, poeConvencao, convencoes, passos, mesmaConv };
 })();
 
 if (typeof module !== "undefined") module.exports = MOD;

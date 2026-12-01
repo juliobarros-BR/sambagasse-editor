@@ -73,7 +73,30 @@ M.repete(t, [{ r: 2, i: 0 }, { r: 2, i: 1 }]); assert.ok(t.linhas[2].bars[0].ri 
 M.repete(t, [{ r: 2, i: 0 }, { r: 2, i: 1 }]); assert.ok(!t.linhas[2].bars[0].ri && !t.linhas[2].bars[1].rf);
 console.log("duplicar, inserir, apagar, dividir, juntar, repetir: ok");
 
-// 8. transposition
+// 8. conventions: set on 2 bars, survive the text round trip, ×2 stretches the rhythm, ÷2 brings it back
+{
+  const c = M.clone(musicas.find(s => s.titulo === "O homem falou"));
+  const sel = [{ r: 1, i: 0 }, { r: 1, i: 1 }];
+  M.poeConvencao(c, sel, { h: "para", p: "conv", nome: "PAPAPA", r: "x.x.x.x.X..X..X." });
+  assert.equal(c.linhas[1].bars[0].cv.r, "x.x.x.x."); assert.equal(c.linhas[1].bars[1].cv.r, "X..X..X.");
+  const conv = M.convencoes(c);
+  assert.equal(conv.length, 1); assert.equal(conv[0].ate - conv[0].de, 1); assert.equal(conv[0].r, "x.x.x.x.X..X..X.");
+  const { song, erros } = M.deTexto(M.texto(c), c);
+  assert.deepEqual(erros.filter(e => !/não parece um acorde/.test(e.msg)), []);
+  assert.deepEqual(song.linhas[1].bars[1].cv, c.linhas[1].bars[1].cv);
+  const d = M.escala(M.clone(c), 2, [1]);
+  const cv2 = M.convencoes(d)[0];
+  assert.equal(cv2.ate - cv2.de, 3); assert.equal(cv2.r, "x...x...x...x...X.....X.....X...");
+  M.escala(d, 0.5, [1]);
+  assert.equal(M.convencoes(d)[0].r, "x.x.x.x.X..X..X.");
+  const t = M.tocar(c), cv = t.compassos.filter(x => x.cv);
+  assert.ok(cv.length >= 2 && cv[0].cv.p === "conv");
+  assert.ok(M.deTexto('## X | C\n=compasso 2/4\nC | G <para conv "a" x.x>', c).erros.some(e => /8 sinais/.test(e.msg)));
+  assert.ok(M.deTexto('## X | C\nC <foo>', c).erros.some(e => /convenção/.test(e.msg)));
+  console.log("convenções: por compasso, texto ida e volta, ×2 estica o ritmo, ÷2 volta");
+}
+
+// 9. transposition
 assert.equal(M.transpoe("Gm7(b5)", 2), "Am7(b5)"); assert.equal(M.transpoe("D/F#", 5), "G/B"); assert.equal(M.transpoe("C7", -2, true), "Bb7");
 console.log("transposição ok");
 console.log(`problemas detectados: ${musicas.filter(s => M.problemas(s).length).length} de ${musicas.length} músicas`);

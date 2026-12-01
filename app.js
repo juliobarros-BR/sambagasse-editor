@@ -29,6 +29,7 @@ function toast(msg, acao) {
 }
 function sheet(html, aoAbrir) {
   const w = $("#sheet"), s = $(".sheet", w);
+  $("#toast").hidden = true;                          // a toast must never sit over a sheet and catch its taps
   s.innerHTML = `<button class="fecha" aria-label="Fechar">✕</button>` + html; w.hidden = false;
   $(".fecha", s).onclick = fechaSheet; $(".sheet-fundo", w).onclick = fechaSheet;
   aoAbrir && aoAbrir(s); return s;
@@ -237,7 +238,9 @@ function desenhaGrade() {
         S.agora === k ? "now" : "", tipico && b.a.length > 1 && !b.a.every(c => c === b.a[0]) ? "warn" : "", i === row.bars.length - 1 ? "fimlinha" : ""].filter(Boolean).join(" ");
       const mk = [b.ri && `<span class="mk ri">𝄆</span>`, b.rf && `<span class="mk rf">𝄇</span>`, b.v && `<span class="mk v">${b.v}.</span>`, b.s && `<span class="mk s">𝄋</span>`,
         b.f && `<span class="mk f">𝄐</span>`, b.n && `<span class="mk n" title="${esc(b.n)}">✱</span>`].filter(Boolean).join("");
-      return `<div class="${cls}" data-f="${k}" title="c. ${k + 1}${b.n ? " · " + esc(b.n) : ""}">${mk}${sl}</div>`;
+      const cv = b.cv ? `<span class="mk cvm">⚡</span><span class="cvr ${b.cv.h} ${b.cv.p}">${[...b.cv.r].map(c => `<i class="${c === "X" ? "ac" : c === "x" ? "hit" : ""}"></i>`).join("")}</span>` : "";
+      const dica = b.cv ? ` · ⚡ ${esc(b.cv.nome || "convenção")} (${esc(NOME_HP[b.cv.h])} · ${esc(NOME_HP[b.cv.p])})` : "";
+      return `<div class="${cls}${b.cv ? " cv" : ""}" data-f="${k}" title="c. ${k + 1}${b.n ? " · " + esc(b.n) : ""}${dica}">${mk}${cv}${sl}</div>`;
     }).join("");
     h.push(`<div class="linha"><button class="n" data-linha="${r}" title="Linha ${r + 1}: seção, letra, encaixar, toque nas trocas…">${r + 1}</button>
       <div class="bars" style="--cols:${cols}">${bars}${row.bars.length ? "" : `<div class="bar add" data-addlinha="${r}">＋ compasso</div>`}</div>
@@ -287,7 +290,7 @@ function desenhaAcoes() {
     <button data-a="acorde"><i>♪</i>Acorde</button><button data-a="estende" class="${S.estender ? "on" : ""}"><i>⇔</i>Até…</button>
     <button data-a="dup"><i>⧉</i>Duplicar</button><button data-a="antes"><i>⇤＋</i>Antes</button><button data-a="depois"><i>＋⇥</i>Depois</button>
     <button data-a="divide"><i>½</i>Dividir</button><button data-a="junta" ${n < 2 ? "disabled style=opacity:.4" : ""}><i>⇔</i>Juntar</button>
-    <button data-a="repete"><i>𝄆𝄇</i>Repetir</button><button data-a="loop"><i>⟲</i>Loop</button><button data-a="mais"><i>⋯</i>Mais</button>
+    <button data-a="repete"><i>𝄆𝄇</i>Repetir</button><button data-a="conv"><i>⚡</i>Convenção</button><button data-a="loop"><i>⟲</i>Loop</button><button data-a="mais"><i>⋯</i>Mais</button>
     <button data-a="apaga" class="del"><i>✕</i>Apagar</button><button data-a="fecha"><i>✓</i>Pronto</button></div>`;
   $$("[data-a]", box).forEach(b => b.onclick = () => acao(b.dataset.a));
 }
@@ -301,6 +304,7 @@ function acao(a) {
   if (a === "divide") { muda(`Dividiu ${faixa} (2 acordes no compasso)`, s => MOD.divide(s, sel)); if (n === 1) teclado(1); return; }
   if (a === "junta") return muda(`Juntou ${faixa} num compasso`, s => MOD.junta(s, sel));
   if (a === "repete") return muda(`Repetição em ${faixa}`, s => MOD.repete(s, sel));
+  if (a === "conv") return editaConvencao();
   if (a === "loop") { S.loop = true; return toca(); }
   if (a === "apaga") { const tem = n > 1 ? `${n} compassos` : "o compasso"; return muda(`Apagou ${faixa}`, s => MOD.apaga(s, sel)), toast(`Apagou ${tem}.`, ["Desfazer", desfaz]); }
   if (a === "fecha") { S.sel = null; S.estender = false; return desenhaEditor(); }
@@ -380,6 +384,107 @@ function teclado(slotInicial) {
   desenha();
 }
 
+// ---------- conventions (breques): what harmony and percussion do on the selected bars ----------
+const NOME_HP = { toca: "segue", para: "para", conv: "convenção" };
+const TIPOS_CONV = [
+  ["para", "conv", "Harmonia para, percussão faz a convenção", "PA PA PA PA da bateria; cordas em silêncio"],
+  ["conv", "conv", "Todos juntos na convenção", "Todo mundo ataca junto nos mesmos pontos"],
+  ["para", "para", "Breque: todos param", "Silêncio total nesses compassos"],
+  ["conv", "toca", "Harmonia faz a convenção, percussão segue", "Ataques das cordas por cima do groove"],
+  ["para", "toca", "Só percussão", "A harmonia para, o groove continua"],
+  ["toca", "para", "Só harmonia", "A percussão para, as cordas continuam"],
+];
+// one 2/4 bar (8 sixteenths); 4/4 repeats it
+const RITMOS = [["PA PA PA PA", "x.x.x.x."], ["Só o 1", "X......."], ["1 e 2", "X...X..."], ["3 ataques (3+3+2)", "X..x..x."],
+  ["Contratempo", "..x...x."], ["Teleco-teco", "x.xx.x.x"], ["Semicolcheias", "xxxxxxxx"], ["Vazio", "........"]];
+const NOMES_CONV = ["breque", "PAPAPA", "3 ataques", "todos param", "virada", "convenção do refrão", "ijexá", "segura"];
+
+function editaConvencao() {
+  const sel = selecao(); if (!sel.length) return;
+  const bpb = S.song.compasso, n = MOD.passos(bpb), nb = sel.length;
+  const b0 = S.song.linhas[sel[0].r].bars[sel[0].i];
+  const existente = !!b0.cv;
+  let h = b0.cv ? b0.cv.h : "para", p = b0.cv ? b0.cv.p : "conv", nome = b0.cv ? b0.cv.nome || "" : "";
+  let r = sel.map(({ r: rr, i }) => (S.song.linhas[rr].bars[i].cv || {}).r || "").join("");
+  if (!r.replace(/\./g, "")) r = Array.from({ length: nb }, () => "x.x.x.x.".repeat(bpb / 2)).join("");
+  r = r.padEnd(nb * n, ".").slice(0, nb * n);
+  const faixa = `c. ${S.sel.a + 1}${nb > 1 ? "–" + (S.sel.b + 1) : ""}`;
+  let ouvindo = false, gravando = null;
+  const s = sheet(`<h3>⚡ Convenção · ${faixa}</h3><div id="cvb"></div>`);
+  const fecha = () => { if (ouvindo || gravando) SOM.para(); clearTimeout(gravando); };
+  $(".fecha", s).onclick = () => { fecha(); fechaSheet(); };
+  $(".sheet-fundo").onclick = () => { fecha(); fechaSheet(); };
+  const cv = () => ({ h, p, r, ...(nome ? { nome } : {}) });
+  const ouve = () => {
+    const tmp = MOD.clone(S.song); MOD.poeConvencao(tmp, sel, cv());
+    ouvindo = true;
+    SOM.toca({ song: tmp, bpm: S.bpm, st: S.st, bemol: MOD.usaBemol(MOD.tomTransposto(S.song.tom, S.st)), de: Math.max(0, S.sel.a - 1), ate: Math.min(lista().length - 1, S.sel.b + 1), loop: true,
+      aoCompasso: () => {}, aoFim: () => { ouvindo = false; }, aoParar: () => {} });   // a restart stops the old run: keep the flag
+  };
+  const desenha = () => {
+    const usa = h === "conv" || p === "conv";
+    $("#cvb", s).innerHTML = `
+      <div class="lbl">O que acontece</div>
+      <div class="cvtipos">${TIPOS_CONV.map(([hh, pp, t, d]) => `<button data-hp="${hh} ${pp}" class="${hh === h && pp === p ? "on" : ""}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`).join("")}</div>
+      <div class="row small" style="margin-top:6px;gap:12px"><span>Harmonia: <select id="hh">${["toca", "para", "conv"].map(x => `<option value="${x}" ${x === h ? "selected" : ""}>${NOME_HP[x]}</option>`).join("")}</select></span>
+        <span>Percussão: <select id="pp">${["toca", "para", "conv"].map(x => `<option value="${x}" ${x === p ? "selected" : ""}>${NOME_HP[x]}</option>`).join("")}</select></span></div>
+      <div class="lbl">Ritmo da convenção ${usa ? "" : "<span style='text-transform:none;font-weight:500'>(só vale para quem faz a convenção)</span>"}</div>
+      <div class="grade-ritmo ${usa ? "" : "apagada"}" style="--n:${n}">${Array.from({ length: nb }, (_, b) => `<div class="gr-bar"><span class="gr-n">c. ${S.sel.a + b + 1}</span>${
+        [...r.slice(b * n, (b + 1) * n)].map((c, k) => `<button data-k="${b * n + k}" class="${c === "X" ? "ac" : c === "x" ? "hit" : ""} ${k % 4 === 0 ? "tempo" : ""}">${c === "X" ? "PA!" : c === "x" ? "pa" : ""}</button>`).join("")}</div>`).join("")}</div>
+      <div class="tiny muted" style="margin-top:4px">Toque: vazio → <b>pa</b> (ataque) → <b>PA!</b> (forte) → vazio. Cada quadrado = uma semicolcheia; os mais escuros caem no tempo.</div>
+      <div class="lbl">Ritmos prontos (em cada compasso)</div>
+      <div class="daqui">${RITMOS.map(([t, pr]) => `<button data-rt="${pr}">${esc(t)}</button>`).join("")}</div>
+      <div class="lbl">Nome (aparece no compasso)</div>
+      <input id="nome" list="nomes-conv" value="${esc(nome)}" placeholder="ex.: breque, PAPAPA, 3 ataques" style="width:100%">
+      <datalist id="nomes-conv">${NOMES_CONV.map(x => `<option value="${esc(x)}">`).join("")}</datalist>
+      <div class="row wrap" style="margin-top:14px">
+        <button class="btn quiet" id="ouve">${ouvindo ? "■ Parar" : "▶ Ouvir"}</button>
+        <button class="btn quiet" id="grava">${gravando ? "…tocando" : "👆 Tocar o ritmo"}</button>
+        ${existente ? `<button class="btn line" id="tira" style="color:var(--red)">Tirar convenção</button>` : ""}
+        <span class="grow"></span><button class="btn" id="ok">Salvar</button></div>
+      <div id="gv" class="small muted" style="margin-top:6px"></div>`;
+    $$("[data-hp]", s).forEach(b => b.onclick = () => { [h, p] = b.dataset.hp.split(" "); desenha(); if (ouvindo) ouve(); });
+    $("#hh", s).onchange = e => { h = e.target.value; desenha(); if (ouvindo) ouve(); };
+    $("#pp", s).onchange = e => { p = e.target.value; desenha(); if (ouvindo) ouve(); };
+    $$("[data-k]", s).forEach(b => b.onclick = () => {
+      const k = +b.dataset.k, a = [...r]; a[k] = a[k] === "." ? "x" : a[k] === "x" ? "X" : "."; r = a.join("");
+      desenha(); if (ouvindo) ouve();
+    });
+    $$("[data-rt]", s).forEach(b => b.onclick = () => { const um = b.dataset.rt.repeat(bpb / 2); r = um.repeat(nb); desenha(); if (ouvindo) ouve(); });
+    $("#nome", s).oninput = e => { nome = e.target.value.trim(); };
+    $("#ouve", s).onclick = () => { if (ouvindo) { SOM.para(); ouvindo = false; desenha(); } else { ouve(); desenha(); } };
+    $("#grava", s).onclick = () => tocaORitmo();
+    const ti = $("#tira", s); if (ti) ti.onclick = () => { fecha(); fechaSheet(); muda(`Tirou a convenção de ${faixa}`, so => { MOD.poeConvencao(so, sel, null); }, { selDepois: S.sel }); };
+    $("#ok", s).onclick = () => {
+      fecha(); fechaSheet();
+      const t = TIPOS_CONV.find(([hh, pp]) => hh === h && pp === p);
+      muda(`⚡ ${nome || "Convenção"} em ${faixa}${t ? ` (${t[2].toLowerCase()})` : ""}`, so => { MOD.poeConvencao(so, sel, cv()); }, { selDepois: S.sel });
+    };
+  };
+  // tap the rhythm: a bar of count-in, then the selection's length; each tap → the nearest sixteenth
+  async function tocaORitmo() {
+    if (ouvindo) { SOM.para(); ouvindo = false; }
+    const toques = [];
+    const m = await SOM.metronomo(S.bpm, bpb);
+    const ini = m.inicio + bpb * m.sb, fim = ini + nb * bpb * m.sb;
+    $("#gv", s).innerHTML = `<b>Um compasso de contagem</b>, depois toque o ritmo (no botão grande ou na barra de espaço) durante ${nb} compasso(s).`;
+    const bt = document.createElement("button"); bt.className = "toque"; bt.textContent = "PA!"; $("#gv", s).appendChild(bt);
+    const marca = () => { const t = m.agora(); if (t >= ini - m.sb / 8 && t < fim) toques.push(t); bt.style.transform = "scale(.95)"; setTimeout(() => bt.style.transform = "", 80); };
+    bt.onpointerdown = e => { e.preventDefault(); marca(); };
+    const tecla = e => { if (e.code === "Space") { e.preventDefault(); marca(); } };
+    document.addEventListener("keydown", tecla);
+    gravando = setTimeout(() => {
+      SOM.para(); document.removeEventListener("keydown", tecla); gravando = null;
+      if (!toques.length) { toast("Nenhum toque."); return desenha(); }
+      const a = Array(nb * n).fill(".");
+      for (const t of toques) { const k = Math.round((t - ini) / (m.sb / 4)); if (k >= 0 && k < a.length) a[k] = a[k] === "x" ? "X" : "x"; }
+      r = a.join(""); desenha(); toast(`${toques.length} toques no ritmo. Ouça com ▶ e ajuste tocando nos quadrados.`);
+    }, (fim - m.agora()) * 1000 + 150);
+    desenha();
+  }
+  desenha();
+}
+
 // ---------- row menu, lyrics ----------
 function menuLinha(r) {
   const row = S.song.linhas[r];
@@ -431,6 +536,10 @@ function desenhaLado() {
         a letra embaixo de cada linha também se edita com um toque.</div>
         <div class="small muted" style="margin-top:8px"><span class="k">Ctrl Z</span> desfaz · <span class="k">Ctrl D</span> duplica · <span class="k">⌫</span> apaga ·
         <span class="k">Enter</span> acorde · <span class="k">Espaço</span> toca · <span class="k">← →</span> anda (Shift: estende)</div>`}</div>
+    ${(() => { const cs = MOD.convencoes(s); return cs.length ? `<div class="h">⚡ Convenções</div>${cs.map(c => `<div class="hist" style="align-items:center">
+      <span class="cvr mini ${c.cv.h} ${c.cv.p}">${[...c.r.slice(0, 32)].map(x => `<i class="${x === "X" ? "ac" : x === "x" ? "hit" : ""}"></i>`).join("")}</span>
+      <div class="grow"><b>${esc(c.cv.nome || "convenção")}</b> · c. ${c.de + 1}${c.ate > c.de ? "–" + (c.ate + 1) : ""}<div class="tiny muted">harmonia ${NOME_HP[c.cv.h]} · percussão ${NOME_HP[c.cv.p]}</div></div>
+      <button class="btn sm quiet" data-cvo="${c.de}-${c.ate}">▶</button><button class="btn sm quiet" data-cve="${c.de}-${c.ate}">✎</button></div>`).join("")}` : ""; })()}
     ${prob.length ? `<div class="h">O que parece errado</div>${prob.map(p => `<div class="probl">${esc(p.msg)}${p.conserto ? ` <button class="btn sm" data-fx="${p.conserto}" style="margin-left:6px">${p.conserto === "x2" ? "×2" : "Encaixar 4"}</button>` : ""}</div>`).join("")}` : ""}
     <div class="h">Mudanças nesta versão</div>
     ${S.hist.length ? [...S.hist].reverse().slice(0, 25).map(h => `<div class="hist"><span class="av" style="background:${corDe(h.autor)}">${esc(iniciais(h.autor))}</span>
@@ -441,6 +550,8 @@ function desenhaLado() {
       <div class="row" style="margin-top:10px"><button class="btn sm navy grow" id="exporta">Exportar / mandar</button></div></div>`;
   $$("[data-tk]", box).forEach(b => b.onclick = () => teclado());
   const ou = $("#ouvesel", box); if (ou) ou.onclick = () => { S.loop = true; toca(); };
+  $$("[data-cvo]", box).forEach(b => b.onclick = () => { const [a, z] = b.dataset.cvo.split("-").map(Number); S.sel = { a: Math.max(0, a - 1), b: Math.min(lista().length - 1, z + 1) }; S.loop = true; desenhaEditor(); toca(); });
+  $$("[data-cve]", box).forEach(b => b.onclick = () => { const [a, z] = b.dataset.cve.split("-").map(Number); S.sel = { a, b: z }; S.ancora = a; S.vista = "grade"; desenhaEditor(); editaConvencao(); });
   $$("[data-fx]", box).forEach(b => b.onclick = () => b.dataset.fx === "x2" ? $("#dobro").click() : $('[data-enc="4"]').click());
   $("#exporta", box).onclick = exporta;
 }

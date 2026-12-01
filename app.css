@@ -197,7 +197,32 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--navy); outl
 #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(160px + env(safe-area-inset-bottom)); z-index: 50; background: var(--ink); color: var(--bg);
   border-radius: 12px; padding: 10px 14px; font-size: 13px; display: flex; gap: 12px; align-items: center; box-shadow: 0 6px 18px #0004; max-width: calc(100vw - 24px); }
 #toast[hidden] { display: none; }
+#toast { pointer-events: none; }
+#toast button { pointer-events: auto; }
 #toast button { border: 0; background: transparent; color: var(--yellow); font-weight: 700; }
+/* ---------- conventions ---------- */
+.bar.cv { box-shadow: inset 0 3px 0 var(--red); }
+.bar.cv.sel { box-shadow: inset 0 0 0 3px var(--navy), inset 0 6px 0 var(--red); }
+.bar .mk.cvm { left: 2px; top: 3px; color: var(--red); font-size: 11px; }
+.cvr { position: absolute; left: 4px; right: 4px; bottom: 3px; height: 6px; display: flex; gap: 1px; pointer-events: none; }
+.cvr i { flex: 1; border-radius: 2px; background: color-mix(in srgb, var(--muted) 18%, transparent); }
+.cvr i.hit { background: var(--red); opacity: .65; }
+.cvr i.ac { background: var(--red); }
+.cvr.mini { position: static; width: 70px; height: 10px; flex: none; }
+.cvtipos { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cvtipos button { text-align: left; border: 2px solid var(--line); background: var(--card); border-radius: 10px; padding: 7px 9px; display: flex; flex-direction: column; gap: 2px; }
+.cvtipos button b { font-size: 12.5px; } .cvtipos button span { font-size: 11px; color: var(--muted); }
+.cvtipos button.on { border-color: var(--red); background: color-mix(in srgb, var(--red) 10%, var(--card)); }
+.grade-ritmo { display: flex; flex-direction: column; gap: 6px; }
+.grade-ritmo.apagada { opacity: .4; }
+.gr-bar { display: grid; grid-template-columns: 44px repeat(var(--n), 1fr); gap: 3px; align-items: center; }
+.gr-n { font-size: 10px; color: var(--muted); }
+.gr-bar button { height: 38px; border-radius: 7px; border: 0; background: var(--card2); font: 700 10px var(--body); color: #fff; padding: 0; }
+.gr-bar button.tempo { background: color-mix(in srgb, var(--card2) 70%, var(--muted)); }
+.gr-bar button.hit { background: color-mix(in srgb, var(--red) 65%, var(--card)); }
+.gr-bar button.ac { background: var(--red); font-size: 11px; }
+@media (max-width: 520px) { .cvtipos { grid-template-columns: 1fr; } .gr-bar { grid-template-columns: 30px repeat(var(--n), 1fr); gap: 2px; } }
+
 /* phones: title and actions on one row, the views on their own scrolling row */
 @media (max-width: 700px) {
   .top { flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
