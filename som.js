@@ -81,7 +81,7 @@ const SOM = (() => {
   const clique = (t, forte) => tom(t, "square", forte ? 1800 : 1200, forte ? 1700 : 1100, 0.02, forte ? 0.5 : 0.3, 0.04);
 
   // ---------- transport ----------
-  const P = { ativo: { cavaco: true, baixo: true, groove: true, clique: false }, contagem: true };
+  const P = { ativo: { cavaco: true, baixo: true, groove: true, frases: true, clique: false }, contagem: true };
   let timer = null, estado = null;
 
   // opts: {song, bpm, st (semitones), bemol, de (flat bar), ate (flat bar, loop end), loop, aoCompasso(flat), aoFim()}
@@ -95,6 +95,15 @@ const SOM = (() => {
     const t0 = opts.de != null ? iniDe(opts.de) : 0, t1 = opts.loop && opts.ate != null ? fimAte(opts.ate) : total;
     estado = { ...opts, eventos, cursor, compassos, total, bpb, t0, t1, beat: t0 - (P.contagem ? bpb : 0), proxT: ctx.currentTime + 0.12, voice: null, fila: [], ev: null };
     timer = setInterval(agenda, 25); agenda(); requestAnimationFrame(anima);
+  }
+  // a recorded phrase (already stretched/shifted by frases.js): f = {buf, rate, antes (s before the bar), vol}
+  function frase(f, tBar) {
+    const ini = tBar - f.antes, agora = ctx.currentTime + 0.01;
+    const s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = f.buf; s.playbackRate.value = f.rate; g.gain.value = f.vol ?? 1;
+    s.connect(g).connect(mix);
+    if (ini >= agora) s.start(ini); else s.start(agora, (agora - ini) * f.rate);
+    (estado.fontes ||= []).push(s);
   }
   // the whole bateria hitting together: open surdo, tamborim, a snare-like crack and the pandeiro slap
   function ataque(t, forte) {
@@ -120,7 +129,13 @@ const SOM = (() => {
         }
         const k = chordAt(E.beat); const ev = E.eventos[k];
         // a convention on this bar? h/p: "toca" as usual · "para" silent · "conv" only on the rhythm's hits
-        const bar = compassoEm(E.beat), cv = bar && bar.cv;
+        const bar = compassoEm(E.beat);
+        // a convention set for one pass of a repeat (vez 1 or 2) is ignored on the other pass
+        const cv = bar && bar.cv && (!bar.cv.vez || !bar.passada || bar.passada === bar.cv.vez) ? bar.cv : null;
+        if (bar && Math.abs(E.beat - bar.ini) < 1e-9) {
+          E.aoInicioCompasso && E.aoInicioCompasso(bar.flat, t, bar.passada);
+          if (cv && cv.fr && P.ativo.frases && E.frases && E.frases[cv.fr]) frase(E.frases[cv.fr], t);
+        }
         const ch = cv ? (cv.r || "")[Math.round((E.beat - bar.ini) / 0.25)] || "." : ".";
         const harm = cv ? cv.h : "toca", perc = cv ? cv.p : "toca";
         if (ev) {
@@ -164,7 +179,12 @@ const SOM = (() => {
     }
     requestAnimationFrame(anima);
   }
-  function para() { if (timer) clearInterval(timer); timer = null; const e = estado; estado = null; if (e && e.aoParar) e.aoParar(); }
+  function para() {
+    if (timer) clearInterval(timer); timer = null; const e = estado; estado = null;
+    if (e && e.fontes) for (const s of e.fontes) { try { s.stop(); } catch {} }
+    if (e && e.aoParar) e.aoParar();
+  }
+  async function contexto() { await garante(); return { ctx, mix }; }
   const tocando = () => !!estado;
   async function acorde(sym) {                                  // preview in the chord keyboard
     await garante(); const a = analisa(sym); if (!a) return;
@@ -181,5 +201,5 @@ const SOM = (() => {
     }, 25);
     return { inicio, sb, agora: () => ctx.currentTime };
   }
-  return { P, toca, para, tocando, acorde, analisa, metronomo, agora: () => ctx ? ctx.currentTime : 0 };
+  return { P, toca, para, tocando, acorde, analisa, metronomo, contexto, agora: () => ctx ? ctx.currentTime : 0 };
 })();

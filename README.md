@@ -20,6 +20,13 @@ with no login and no installation.
   stops", "Everyone together", "Percussion only", "Harmony only"). Rhythm in sixteenths: tap the squares (pa / PA!),
   use a preset (PA PA PA PA, 3 ataques, só o 1, contratempo, teleco-teco…) or **👆 Tocar o ritmo** with the metronome.
   ▶ plays it in a loop; the player plays the convention. In text: `<para conv "PAPAPA" X..x..x.>` on the bar.
+  - **Inside a repeat** (𝄆 𝄇): choose "both times", "only the 1st time" or "only the 2nd time" (`vez=2` in the text).
+  - **🎙 Recorded phrase** (cavaco, violão 7, banjo, voice…): the song plays with a count-in from one bar before
+    (it can be at 70–90 % speed) and you record along with it. The phrase plays on the convention and **follows the
+    speed and the key**: time-stretch without changing pitch (WSOLA) and pitch shift without changing length. A
+    sync slider fixes it if it ended up early or late. Use headphones while recording.
+    The recordings live in the browser (IndexedDB); **Export → Download all edited (.json)** includes the audio and
+    **⋯ → Import file (.json)** brings everything back on another device.
 - **Chord keyboard**: 1–4 chords per bar, this song's chords as shortcuts, note, type, tension and bass, or type it in.
   ▶ plays the chord.
 - **Timeline** (≋): drag the edge of a chord to make it longer (whole beats; with Alt, half a beat).
@@ -47,7 +54,7 @@ repertoire (durations estimated from the lyrics) and from Douglas's bar charts. 
 
 ## Code
 
-Plain HTML/CSS/JS, no build step. `modelo.js` (the song model: bars, ×2/÷2, fit, text, repeats), `som.js`
+Plain HTML/CSS/JS, no build step. `modelo.js` (the song model: bars, ×2/÷2, fit, text, repeats, conventions), `frases.js` (recording, time-stretch, pitch shift), `som.js`
 (synthesis, the same as the player), `app.js` (screens). Tests for the model on every song:
 
-    node tests/modelo.test.js
+    node tests/modelo.test.js && node tests/frases.test.js

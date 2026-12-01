@@ -96,7 +96,26 @@ console.log("duplicar, inserir, apagar, dividir, juntar, repetir: ok");
   console.log("convenções: por compasso, texto ida e volta, ×2 estica o ritmo, ÷2 volta");
 }
 
-// 9. transposition
+// 9. a convention inside a repeat, only on the 2nd pass, with a recorded phrase on its first bar
+{
+  const c = M.clone(musicas.find(s => s.titulo === "O homem falou"));          // row 0: |: E | B7 :| …
+  M.poeConvencao(c, [{ r: 0, i: 0 }, { r: 0, i: 1 }], { h: "conv", p: "conv", r: "X.......x.x.x...", vez: 2, fr: "f123", nome: "volta" });
+  assert.equal(c.linhas[0].bars[0].cv.fr, "f123"); assert.equal(c.linhas[0].bars[1].cv.fr, undefined);
+  assert.equal(c.linhas[0].bars[1].cv.vez, 2);
+  const t = M.tocar(c), vezes = t.compassos.filter(x => x.flat === 0).map(x => x.passada);
+  assert.deepEqual(vezes, [1, 2], "o 1º compasso toca duas vezes: passada 1 e 2");
+  const L = M.lista(c), ultRf = Math.max(...L.map((x, k) => x.b.rf ? k : -1));
+  assert.ok(t.compassos.filter(x => x.flat > ultRf && !L[x.flat].b.v).every(x => x.passada === 0), "depois da última repetição: passada 0");
+  const { song } = M.deTexto(M.texto(c), c);
+  assert.deepEqual(song.linhas[0].bars[0].cv, c.linhas[0].bars[0].cv);
+  assert.equal(M.convencoes(c)[0].cv.fr, "f123"); assert.equal(M.convencoes(c)[0].ate, 1);
+  const d = M.escala(M.clone(c), 2, [0]);
+  const fr = M.lista(d).filter(x => x.b.cv && x.b.cv.fr);
+  assert.equal(fr.length, 1); assert.equal(fr[0].i, 0);
+  console.log("convenção na repetição (só 2ª vez) + frase gravada: passadas, texto, ×2 mantém a frase no 1º compasso");
+}
+
+// 10. transposition
 assert.equal(M.transpoe("Gm7(b5)", 2), "Am7(b5)"); assert.equal(M.transpoe("D/F#", 5), "G/B"); assert.equal(M.transpoe("C7", -2, true), "Bb7");
 console.log("transposição ok");
 console.log(`problemas detectados: ${musicas.filter(s => M.problemas(s).length).length} de ${musicas.length} músicas`);

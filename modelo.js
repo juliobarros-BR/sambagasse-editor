@@ -91,18 +91,21 @@ const MOD = (() => {
     }
     const n = bpbNovo * 4;
     for (const c of cvs) {
-      for (let j = Math.floor(c.ini / bpbNovo + EPS); j < bars.length && j * bpbNovo < c.fim - EPS; j++) {
+      const { fr, ...resto } = c.cv;                // a recorded phrase starts on the convention's first bar only
+      const j0 = Math.floor(c.ini / bpbNovo + EPS);
+      for (let j = j0; j < bars.length && j * bpbNovo < c.fim - EPS; j++) {
         const r = Array(n).fill(".");
         for (const [t, ch] of c.hits) {
           const k = Math.round((t - j * bpbNovo) / 0.25);
           if (k >= 0 && k < n && t < (j + 1) * bpbNovo - EPS && (r[k] === "." || ch === "X")) r[k] = ch;
         }
-        bars[j].cv = { ...c.cv, r: r.join("") };
+        bars[j].cv = { ...resto, r: r.join(""), ...(j === j0 && fr ? { fr } : {}) };
       }
     }
     row.bars = bars;
   }
-  const mesmaConv = (a, b) => a && b && a.h === b.h && a.p === b.p && (a.nome || "") === (b.nome || "");
+  // same convention = same harmony/percussion, name and repeat pass (a phrase sits only on the first bar)
+  const mesmaConv = (a, b) => a && b && a.h === b.h && a.p === b.p && (a.nome || "") === (b.nome || "") && (a.vez || 0) === (b.vez || 0) && !b.fr;
   const passos = bpb => bpb * 4;
 
   // a convention on the selected bars: r spans the whole selection (passos per bar × bars) and is split per bar
@@ -112,7 +115,8 @@ const MOD = (() => {
       const b = song.linhas[r].bars[i];
       if (!cv) { delete b.cv; return; }
       const parte = (cv.r || "").slice(k * n, (k + 1) * n).padEnd(n, ".");
-      b.cv = { h: cv.h, p: cv.p, r: parte, ...(cv.nome ? { nome: cv.nome } : {}) };
+      b.cv = { h: cv.h, p: cv.p, r: parte, ...(cv.nome ? { nome: cv.nome } : {}), ...(cv.vez ? { vez: cv.vez } : {}),
+               ...(k === 0 && cv.fr ? { fr: cv.fr } : {}) };     // vez: only on the 1st or 2nd pass of a repeat · fr: recorded phrase
     });
     return sel;
   }
@@ -245,9 +249,12 @@ const MOD = (() => {
   function tocar(song) {
     const flat = lista(song), evs = [], bpb = song.compasso;
     let i = 0, inicio = 0, passada = 1, guard = 0;
-    const usados = new Set(), compassos = [];        // compassos: every bar as played {flat, ini, cv} (for conventions)
+    const usados = new Set(), compassos = [];        // compassos: every bar as played {flat, ini, cv, passada} (for conventions)
     let t = 0;
     const pula = new Set();
+    // which bars sit inside a repeat (|: … :|, or from the start / last repeat to a lone :|): there passada is 1 or 2
+    const emRepeticao = new Array(flat.length).fill(false);
+    { let aberto = null, ultimoFim = -1; flat.forEach(({ b }, k) => { if (b.ri) aberto = k; if (b.rf) { for (let j = aberto ?? ultimoFim + 1; j <= k; j++) emRepeticao[j] = true; aberto = null; ultimoFim = k; } }); }
     while (i < flat.length && guard++ < 20000) {
       const { r, i: bi, b } = flat[i];
       if (b.ri && !(passada === 2 && i === inicio)) { inicio = i; passada = 1; }
@@ -256,7 +263,7 @@ const MOD = (() => {
         if (j < flat.length && flat[j].b.rf) { usados.add(j); j++; }
         i = j; continue;
       }
-      compassos.push({ flat: i, ini: t, cv: b.cv || null });
+      compassos.push({ flat: i, ini: t, cv: b.cv || null, passada: emRepeticao[i] ? passada : 0 });
       const k = b.a.length, d = bpb / k;
       b.a.forEach((c, si) => {
         if ((c === "%" || c === "") && evs.length) { evs[evs.length - 1].d += d; evs.push({ c: evs[evs.length - 1].c, d: 0, ini: t, r, bar: bi, flat: i, slot: si, toque: false, ref: true }); }
@@ -288,7 +295,7 @@ const MOD = (() => {
     if (b.f) pre.push("^");
     let out = (pre.length ? pre.join(" ") + " " : "") + s;
     if (b.n) out += ` {${String(b.n).replace(/[{}]/g, "")}}`;
-    if (b.cv) out += ` <${b.cv.h} ${b.cv.p}${b.cv.nome ? ` "${String(b.cv.nome).replace(/["<>|]/g, "")}"` : ""} ${b.cv.r}>`;
+    if (b.cv) out += ` <${b.cv.h} ${b.cv.p}${b.cv.nome ? ` "${String(b.cv.nome).replace(/["<>|]/g, "")}"` : ""} ${b.cv.r}${b.cv.vez ? ` vez=${b.cv.vez}` : ""}${b.cv.fr ? ` frase=${b.cv.fr}` : ""}>`;
     return out;
   }
   function texto(song) {
@@ -322,11 +329,11 @@ const MOD = (() => {
       if (resto.trim()) resto.split("|").forEach((seg, bi) => {
         const b = { a: [] };
         let s = seg.replace(/<([^>]*)>/g, (_, x) => {             // convention: <harmony percussion "name" rhythm>
-          const m = x.match(/^\s*(toca|para|conv)\s+(toca|para|conv)\s*(?:"([^"]*)")?\s*([.xX]*)\s*$/);
-          if (!m) { erros.push({ linha: n, msg: `compasso ${bi + 1}: convenção <${x}> (use <harmonia percussão "nome" ritmo>, ex. <para conv "PAPAPA" x.x.x.x.>)` }); return " "; }
+          const m = x.match(/^\s*(toca|para|conv)\s+(toca|para|conv)\s*(?:"([^"]*)")?\s*([.xX]*)\s*(?:vez=([12]))?\s*(?:frase=([\w-]+))?\s*$/);
+          if (!m) { erros.push({ linha: n, msg: `compasso ${bi + 1}: convenção <${x}> (use <harmonia percussão "nome" ritmo [vez=1|2] [frase=…]>, ex. <para conv "PAPAPA" x.x.x.x.>)` }); return " "; }
           const np = passos(song.compasso || 2);
           if (m[4].length && m[4].length !== np) erros.push({ linha: n, msg: `compasso ${bi + 1}: o ritmo da convenção precisa de ${np} sinais (um por semicolcheia)` });
-          b.cv = { h: m[1], p: m[2], r: m[4].padEnd(np, ".").slice(0, np), ...(m[3] ? { nome: m[3] } : {}) };
+          b.cv = { h: m[1], p: m[2], r: m[4].padEnd(np, ".").slice(0, np), ...(m[3] ? { nome: m[3] } : {}), ...(m[5] ? { vez: +m[5] } : {}), ...(m[6] ? { fr: m[6] } : {}) };
           return " ";
         });
         s = s.replace(/\{([^}]*)\}/g, (_, x) => { b.n = (b.n ? b.n + " · " : "") + x.trim(); return " "; });
